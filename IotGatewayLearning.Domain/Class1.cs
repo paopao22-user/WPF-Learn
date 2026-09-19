@@ -1,0 +1,4 @@
+﻿namespace IotGatewayLearning.Domain
+{
+    
+}

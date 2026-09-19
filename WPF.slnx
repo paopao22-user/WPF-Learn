@@ -63,4 +63,22 @@
     <Project Path="PrismLineMonitor/PrismLineMonitor.csproj" Id="0bed2024-f9c0-4f38-bd54-466564014b0b" />
     <Project Path="PrismRegionDemo/PrismRegionDemo.csproj" Id="e278cde8-3441-4da0-8051-3ebd0be1dc23" />
   </Folder>
+  <Folder Name="/day10WpfProject/">
+    <Project Path="../../../../Users/郭志正/Desktop/wpfxm/day10WpfProject/IotGatewayLearning.Application/IotGatewayLearning.Application.csproj" />
+    <Project Path="../../../../Users/郭志正/Desktop/wpfxm/day10WpfProject/IotGatewayLearning.Common/IotGatewayLearning.Common.csproj" />
+    <Project Path="../../../../Users/郭志正/Desktop/wpfxm/day10WpfProject/IotGatewayLearning.Domain/IotGatewayLearning.Domain.csproj" />
+    <Project Path="../../../../Users/郭志正/Desktop/wpfxm/day10WpfProject/IotGatewayLearning.Infrastructure/IotGatewayLearning.Infrastructure.csproj" />
+    <Project Path="../../../../Users/郭志正/Desktop/wpfxm/day10WpfProject/IotGatewayLearning/IotGatewayLearning.Tests.csproj" Id="c6da5aad-6fde-4ca4-9989-9c59bffdff9d" />
+    <Project Path="../../../../Users/郭志正/Desktop/wpfxm/day10WpfProject/IotGatewayLearningApi/IotGatewayLearningApi.csproj" />
+    <Project Path="../../../../Users/郭志正/Desktop/wpfxm/day10WpfProject/WpfIotLearningPrism/WpfIotLearningPrism.csproj" />
+  </Folder>
+  <Folder Name="/day11通讯/">
+    <Project Path="FakePlcServer/FakePlcServer.csproj" Id="8f20d7e9-0280-4a64-9d3d-b6b2fd8ccd6e" />
+    <Project Path="PlcClient/PlcClient.csproj" Id="fd0d582b-a559-4578-9370-e760995dc28d" />
+    <Project Path="S7CommunicationPractice/S7CommunicationPractice.csproj" Id="a9ae2f99-acd5-48c0-8138-e6272e267b7b" />
+  </Folder>
+  <Folder Name="/day12运动控制/">
+    <Project Path="day12-1轴运动/day12-1轴运动.csproj" Id="23d3dee9-5350-460c-b9b6-2dc7e6034a6d" />
+    <Project Path="day12-2AxisLearningProject/day12-2ServoSimulation.csproj" Id="2a5d88c3-3c29-48f0-aa79-60302c350b85" />
+  </Folder>
 </Solution>
