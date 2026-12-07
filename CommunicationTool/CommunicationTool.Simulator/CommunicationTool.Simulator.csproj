@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>CommunicationTool.Simulator</RootNamespace>
+    <AssemblyName>CommunicationTool.Simulator</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 阶段 01 / 04：虚拟串口电子秤与 Modbus RTU 从站模拟器 -->
+    <PackageReference Include="System.IO.Ports" Version="8.0.0" />
+    <!-- 阶段 04 / 05：内置 Modbus RTU / TCP 从站模拟器（也可配合 MThings / Modbus Slave） -->
+    <PackageReference Include="NModbus" Version="3.0.83" />
+    <!-- 阶段 07：MQTT 温度终端模拟器（配合 Mosquitto + MQTTX） -->
+    <PackageReference Include="MQTTnet" Version="5.0.1.1416" />
+  </ItemGroup>
+
+</Project>

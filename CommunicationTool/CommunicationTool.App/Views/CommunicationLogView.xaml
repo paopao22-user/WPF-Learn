@@ -1,0 +1,72 @@
+<UserControl x:Class="CommunicationTool.App.Views.CommunicationLogView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:prism="http://prismlibrary.com/"
+             prism:ViewModelLocator.AutoWireViewModel="True">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- 顶部筛选条 -->
+        <Border Grid.Row="0" Style="{StaticResource PanelCardStyle}" Margin="0,0,0,12">
+            <DockPanel LastChildFill="True">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Bottom">
+                    <Button Content="导出 .log 文件" Style="{StaticResource OutlineBtnStyle}" Margin="0,0,8,0"
+                            Command="{Binding ExportCommand}" />
+                    <Button Content="清空全部" Style="{StaticResource DangerBtnStyle}"
+                            Command="{Binding ClearCommand}" />
+                </StackPanel>
+
+                <WrapPanel VerticalAlignment="Bottom">
+                    <StackPanel Width="140" Margin="0,0,10,0">
+                        <TextBlock Text="按协议筛选" Style="{StaticResource FieldLabelStyle}" />
+                        <ComboBox ItemsSource="{Binding ProtocolFilters}" SelectedItem="{Binding SelectedProtocolFilter}" Style="{StaticResource CompactComboBoxStyle}" />
+                    </StackPanel>
+                    <StackPanel Width="125" Margin="0,0,10,0">
+                        <TextBlock Text="按方向 / 级别" Style="{StaticResource FieldLabelStyle}" />
+                        <ComboBox ItemsSource="{Binding DirectionFilters}" SelectedItem="{Binding SelectedDirectionFilter}" Style="{StaticResource CompactComboBoxStyle}" />
+                    </StackPanel>
+                    <StackPanel Width="240" Margin="0,0,10,0">
+                        <TextBlock Text="关键词搜索（报文 / 错误原因）" Style="{StaticResource FieldLabelStyle}" />
+                        <TextBox Text="{Binding SearchKeyword, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource CompactInputBoxStyle}" />
+                    </StackPanel>
+                </WrapPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- 全局汇总日志表 -->
+        <Border Grid.Row="1" Style="{StaticResource PanelCardStyle}">
+            <DockPanel LastChildFill="True">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding ExportStatus}" FontSize="11.5"
+                               Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                    <StackPanel Orientation="Horizontal">
+                        <Border Style="{StaticResource SectionBadgeStyle}">
+                            <TextBlock Text="全局日志中心" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource PrimaryBlueBrush}" />
+                        </Border>
+                        <TextBlock Text="通过 Prism EventAggregator 实时汇集全部 7 种协议与设备监控日志" Style="{StaticResource SectionTitleStyle}" />
+                    </StackPanel>
+                </DockPanel>
+
+                <DataGrid ItemsSource="{Binding AllLogs}" Style="{StaticResource IndustrialDataGridStyle}">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="时间戳" Binding="{Binding Timestamp}" Width="115" FontFamily="Consolas" />
+                        <DataGridTextColumn Header="协议" Binding="{Binding Protocol}" Width="105" FontWeight="SemiBold" />
+                        <DataGridTextColumn Header="方向" Binding="{Binding Direction}" Width="75" FontWeight="Bold">
+                            <DataGridTextColumn.ElementStyle>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{Binding Direction, Converter={StaticResource LogDirectionToBrushConverter}}" />
+                                </Style>
+                            </DataGridTextColumn.ElementStyle>
+                        </DataGridTextColumn>
+                        <DataGridTextColumn Header="通信耗时" Binding="{Binding ElapsedMs}" Width="85" FontFamily="Consolas" />
+                        <DataGridTextColumn Header="事件 / 异常说明" Binding="{Binding Message}" Width="*" />
+                        <DataGridTextColumn Header="原始帧 / 负载" Binding="{Binding RawFrame}" Width="300" FontFamily="Consolas" />
+                    </DataGrid.Columns>
+                </DataGrid>
+            </DockPanel>
+        </Border>
+    </Grid>
+</UserControl>

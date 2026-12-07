@@ -1,0 +1,140 @@
+<UserControl x:Class="CommunicationTool.App.Views.DeviceMonitorView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:prism="http://prismlibrary.com/"
+             xmlns:md="http://materialdesigninxaml.net/winfx/xaml/themes"
+             prism:ViewModelLocator.AutoWireViewModel="True">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel>
+            <!-- 总控操作条 -->
+            <Border Style="{StaticResource StageBannerStyle}" Margin="0,0,0,14">
+                <DockPanel LastChildFill="True">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0">
+                        <Button Content="全部启动轮询" Style="{StaticResource SuccessBtnStyle}" Margin="0,0,8,0"
+                                Command="{Binding StartAllCommand}" />
+                        <Button Content="全部停止" Style="{StaticResource DangerBtnStyle}" Margin="0,0,8,0"
+                                Command="{Binding StopAllCommand}" />
+                        <Button Content="触发断线重连演示" Style="{StaticResource OutlineBtnStyle}"
+                                Command="{Binding TriggerFaultDemoCommand}" />
+                    </StackPanel>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="工业设备实时监控中心（阶段 08 · 多设备并行轮询 + 在线状态机）" FontSize="13.5" FontWeight="SemiBold" Foreground="#1E3A8A" />
+                        <TextBlock Text="{Binding MonitorHint}" FontSize="12" Foreground="#334155" TextWrapping="Wrap" Margin="0,2,0,0" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- 顶部 KPI 统计区：设备总数 / 在线 / 离线 -->
+            <UniformGrid Columns="3" Margin="0,0,0,14">
+                <Border Style="{StaticResource KpiCardStyle}" Margin="0,0,12,0">
+                    <DockPanel>
+                        <Border DockPanel.Dock="Right" Width="44" Height="44" CornerRadius="10" Background="#EFF6FF">
+                            <md:PackIcon Kind="Devices" Width="24" Height="24" Foreground="{StaticResource PrimaryBlueBrush}"
+                                         HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <StackPanel>
+                            <TextBlock Text="纳管设备总数" FontSize="12.5" Foreground="{StaticResource TextSecondaryBrush}" />
+                            <TextBlock Text="{Binding TotalCount}" FontSize="28" FontWeight="Bold"
+                                       Foreground="{StaticResource TextPrimaryBrush}" Margin="0,4,0,0" />
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
+                <Border Style="{StaticResource KpiCardStyle}" Margin="0,0,12,0">
+                    <DockPanel>
+                        <Border DockPanel.Dock="Right" Width="44" Height="44" CornerRadius="10" Background="#DCFCE7">
+                            <md:PackIcon Kind="CheckCircleOutline" Width="24" Height="24" Foreground="{StaticResource SuccessGreenBrush}"
+                                         HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <StackPanel>
+                            <TextBlock Text="当前在线设备（绿灯）" FontSize="12.5" Foreground="{StaticResource TextSecondaryBrush}" />
+                            <TextBlock Text="{Binding OnlineCount}" FontSize="28" FontWeight="Bold"
+                                       Foreground="{StaticResource SuccessGreenBrush}" Margin="0,4,0,0" />
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
+                <Border Style="{StaticResource KpiCardStyle}">
+                    <DockPanel>
+                        <Border DockPanel.Dock="Right" Width="44" Height="44" CornerRadius="10" Background="#FEE2E2">
+                            <md:PackIcon Kind="AlertCircleOutline" Width="24" Height="24" Foreground="{StaticResource DangerRedBrush}"
+                                         HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <StackPanel>
+                            <TextBlock Text="异常离线 / 重连中（红灯）" FontSize="12.5" Foreground="{StaticResource TextSecondaryBrush}" />
+                            <TextBlock Text="{Binding OfflineCount}" FontSize="28" FontWeight="Bold"
+                                       Foreground="{StaticResource DangerRedBrush}" Margin="0,4,0,0" />
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+            </UniformGrid>
+
+            <!-- 6 台工业设备实时卡片网格 -->
+            <ItemsControl ItemsSource="{Binding Devices}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <UniformGrid Columns="3" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Style="{StaticResource PanelCardStyle}" Margin="0,0,12,12">
+                            <StackPanel>
+                                <!-- 卡片头部：设备名 + 在线状态胶囊 -->
+                                <DockPanel Margin="0,0,0,10">
+                                    <ContentControl DockPanel.Dock="Right"
+                                                    Template="{StaticResource StatusPillControlTemplate}"
+                                                    Tag="{Binding IsOnline}"
+                                                    Content="{Binding IsOnline, Converter={StaticResource BoolToStatusTextConverter}}" />
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding DeviceName}" FontSize="15" FontWeight="Bold"
+                                                   Foreground="{StaticResource TextPrimaryBrush}" />
+                                        <Border Background="#F1F5F9" CornerRadius="4" Padding="6,2" HorizontalAlignment="Left" Margin="0,4,0,0">
+                                            <TextBlock Text="{Binding Protocol}" FontSize="11" FontWeight="SemiBold"
+                                                       Foreground="{StaticResource PrimaryBlueBrush}" FontFamily="Consolas" />
+                                        </Border>
+                                    </StackPanel>
+                                </DockPanel>
+
+                                <!-- 核心工程值 -->
+                                <Border Background="{StaticResource SubtleSurfaceBrush}" CornerRadius="8" Padding="12,10" Margin="0,0,0,10">
+                                    <StackPanel>
+                                        <TextBlock Text="最新采集值 / 运行状态" FontSize="11" Foreground="{StaticResource TextMutedBrush}" />
+                                        <TextBlock Text="{Binding CurrentValue}" FontSize="20" FontWeight="Bold"
+                                                   Foreground="{StaticResource TextPrimaryBrush}" Margin="0,2,0,0" />
+                                        <TextBlock Text="{Binding Note}" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}"
+                                                   TextWrapping="Wrap" Margin="0,3,0,0" />
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- 端点与心跳底部元信息 -->
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Right" FontSize="11" Foreground="{StaticResource TextMutedBrush}" FontFamily="Consolas">
+                                        <Run Text="心跳: " /><Run Text="{Binding LastHeartbeat}" />
+                                    </TextBlock>
+                                    <TextBlock Text="{Binding Endpoint}" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}"
+                                               TextTrimming="CharacterEllipsis" FontFamily="Consolas" />
+                                </DockPanel>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <!-- 底部在线状态机说明卡片 -->
+            <Border Style="{StaticResource PanelCardStyle}" Margin="0,2,12,0">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                        <Border Style="{StaticResource SectionBadgeStyle}">
+                            <TextBlock Text="在线状态机" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource PrimaryBlueBrush}" />
+                        </Border>
+                        <TextBlock Text="点击上方【触发断线重连演示】体验：连续失败 3 次 ➜ 红灯离线 ➜ 释放旧连接退避重连 ➜ 恢复绿灯"
+                                   Style="{StaticResource SectionTitleStyle}" />
+                    </StackPanel>
+                    <TextBlock FontSize="12.5" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" LineHeight="20"
+                               Text="后台采用 PeriodicTimer + Task.WhenAll 并行采集 6 台设备，每次采集产出不可变 MonitorDashboardSnapshot 快照通过 Dispatcher 刷回界面，同时所有异常和重连轨迹会经 Prism EventAggregator 实时汇总到左侧【通信日志】总览页。" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

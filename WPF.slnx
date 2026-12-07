@@ -64,21 +64,49 @@
     <Project Path="PrismRegionDemo/PrismRegionDemo.csproj" Id="e278cde8-3441-4da0-8051-3ebd0be1dc23" />
   </Folder>
   <Folder Name="/day10WpfProject/">
+    <Project Path="../../../../Users/郭志正/Desktop/wpfxm/day10WpfProject/DeviceGateway/IotGatewayLearning.DeviceGateway.csproj" Id="e8f4a520-c0a7-4fc1-b68a-a2febdfc8d60" />
+    <Project Path="../../../../Users/郭志正/Desktop/wpfxm/day10WpfProject/DeviceSimulator/IotGatewayLearning.DeviceSimulator.csproj" Id="bc502800-def7-40c3-9dce-39b7b7dcfb2b" />
     <Project Path="../../../../Users/郭志正/Desktop/wpfxm/day10WpfProject/IotGatewayLearning.Application/IotGatewayLearning.Application.csproj" />
     <Project Path="../../../../Users/郭志正/Desktop/wpfxm/day10WpfProject/IotGatewayLearning.Common/IotGatewayLearning.Common.csproj" />
     <Project Path="../../../../Users/郭志正/Desktop/wpfxm/day10WpfProject/IotGatewayLearning.Domain/IotGatewayLearning.Domain.csproj" />
     <Project Path="../../../../Users/郭志正/Desktop/wpfxm/day10WpfProject/IotGatewayLearning.Infrastructure/IotGatewayLearning.Infrastructure.csproj" />
     <Project Path="../../../../Users/郭志正/Desktop/wpfxm/day10WpfProject/IotGatewayLearning/IotGatewayLearning.Tests.csproj" Id="c6da5aad-6fde-4ca4-9989-9c59bffdff9d" />
     <Project Path="../../../../Users/郭志正/Desktop/wpfxm/day10WpfProject/IotGatewayLearningApi/IotGatewayLearningApi.csproj" />
+    <Project Path="../../../../Users/郭志正/Desktop/wpfxm/day10WpfProject/samples/Day44.MafHello/Day44.MafHello.csproj" />
+    <Project Path="../../../../Users/郭志正/Desktop/wpfxm/day10WpfProject/samples/Day44.MafWebApi/Day44.MafWebApi.csproj" />
     <Project Path="../../../../Users/郭志正/Desktop/wpfxm/day10WpfProject/WpfIotLearningPrism/WpfIotLearningPrism.csproj" />
+  </Folder>
+  <Folder Name="/day10WpfProject/sql/">
+    <File Path="12-serial-connections.sql" />
+    <File Path="13-modbus-config.sql" />
+    <File Path="44-ai-analysis.sql" />
   </Folder>
   <Folder Name="/day11通讯/">
     <Project Path="FakePlcServer/FakePlcServer.csproj" Id="8f20d7e9-0280-4a64-9d3d-b6b2fd8ccd6e" />
+    <Project Path="ModbusTcp实战/ModbusTcp实战.csproj" />
     <Project Path="PlcClient/PlcClient.csproj" Id="fd0d582b-a559-4578-9370-e760995dc28d" />
     <Project Path="S7CommunicationPractice/S7CommunicationPractice.csproj" Id="a9ae2f99-acd5-48c0-8138-e6272e267b7b" />
+    <Project Path="S7PlcPractice/S7PlcPractice.csproj" />
+    <Project Path="TcpTemperatureDemo/TcpTemperatureDemo.csproj" Id="26436899-4830-4cd2-9cce-6f1244a0c0e3" />
+    <Project Path="串口分帧通讯实战/串口分帧通讯实战.csproj" />
   </Folder>
   <Folder Name="/day12运动控制/">
     <Project Path="day12-1轴运动/day12-1轴运动.csproj" Id="23d3dee9-5350-460c-b9b6-2dc7e6034a6d" />
     <Project Path="day12-2AxisLearningProject/day12-2ServoSimulation.csproj" Id="2a5d88c3-3c29-48f0-aa79-60302c350b85" />
+    <Project Path="day13-XYMotionSystem/day13-XYMotionSystem.csproj" Id="81194232-8329-4810-a2ea-4db1081aa756" />
+    <Project Path="day14-LeadshineSdk02/day14-LeadshineSdk02.csproj" Id="6a947784-b281-4440-8bd1-a4d0f0d15491" />
+  </Folder>
+  <Folder Name="/练习wpf/">
+    <Project Path="简易工业设备监控管理系统/简易工业设备监控管理系统.csproj" Id="80424a0e-dc17-42b4-b2a9-b775ea5a437f" />
+  </Folder>
+  <Folder Name="/练习wpf/CommunicationTool/">
+    <Project Path="CommunicationTool/CommunicationTool.App/CommunicationTool.App.csproj" />
+    <Project Path="CommunicationTool/CommunicationTool.Simulator/CommunicationTool.Simulator.csproj" />
+  </Folder>
+  <Folder Name="/运动控制面试项目/">
+    <Project Path="day15-DispensingMachine/DispensingMachine.App/DispensingMachine.App.csproj" Id="b3f1a2c4-7d51-4e88-9a02-1c6e5f8d3a10" />
+    <Project Path="day15-DispensingMachine/DispensingMachine.Communication/DispensingMachine.Communication.csproj" Id="c4a2b3d5-8e62-4f99-ab13-2d7f6a9e4b21" />
+    <Project Path="day15-DispensingMachine/DispensingMachine.Core/DispensingMachine.Core.csproj" Id="d5b3c4e6-9f73-4aa0-bc24-3e8a7b0f5c32" />
+    <Project Path="day15-DispensingMachine/DispensingMachine.Devices/DispensingMachine.Devices.csproj" Id="e6c4d5f7-a084-4bb1-cd35-4f9b8c1a6d43" />
   </Folder>
 </Solution>
