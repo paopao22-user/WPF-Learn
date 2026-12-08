@@ -5,18 +5,6 @@ using Prism.Events;
 namespace CommunicationTool.App.Services;
 
 /// <summary>
-/// 不可变多设备监控快照（Immutable Snapshot）：
-/// 后台并行采集完 6 台设备状态后，打包成一份只读快照整体发布给 ViewModel，
-/// 确保界面上“设备总数 / 在线数 / 离线数”与 6 张设备卡片永远处于同一时间截面的强一致状态！
-/// </summary>
-public sealed record MonitorDashboardSnapshot(
-    IReadOnlyList<DeviceCardModel> Devices,
-    int TotalCount,
-    int OnlineCount,
-    int OfflineCount,
-    string LastCycleSummary);
-
-/// <summary>
 /// 阶段 08 综合设备监控调度器（集大成模块）：
 /// 把规划中最核心的 10 项并发/状态机技术全部落到真实代码里：
 ///   1. PeriodicTimer          —— 后台每 1.5 秒定时触发一轮全厂设备采集；
@@ -32,22 +20,6 @@ public sealed class DeviceMonitorService : IDisposable
 {
     private const int OfflineFailureThreshold = 3; // 连续 3 次通信失败才判离线变红（防单次抖动误报！）
 
-    private sealed class ManagedDeviceState
-    {
-        public required string Id { get; init; }
-        public required string Name { get; init; }
-        public required string Protocol { get; init; }
-        public required string Endpoint { get; init; }
-        public required Func<CancellationToken, Task<(bool Ok, string Value, string Note)>> ProbeAsync { get; init; }
-
-        public bool IsOnline { get; set; } = true;
-        public int ConsecutiveFailures { get; set; }
-        public int ReconnectAttempts { get; set; }
-        public string CurrentValue { get; set; } = "--";
-        public string Note { get; set; } = "待轮询";
-        public string LastSuccessTime { get; set; } = "--:--:--";
-        public bool FaultInjected { get; set; } // 用于界面【触发断线重连演示】按钮模拟某台设备掉线再自愈！
-    }
 
     private readonly SerialPortService _serialService;
     private readonly TcpService _tcpService;

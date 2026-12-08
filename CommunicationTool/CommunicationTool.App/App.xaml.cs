@@ -40,6 +40,7 @@ public partial class App : PrismApplication
 
         // 全局通信日志页保持单例 ViewModel，确保从启动第一秒就开始接收 EventAggregator 汇聚的全部协议日志
         containerRegistry.RegisterSingleton<CommunicationLogViewModel>();
+        containerRegistry.RegisterSingleton<CommunicationLogService>();
 
         // ============================================================
         // 9 个页面注册用于 Prism Region 区域导航
@@ -61,6 +62,7 @@ public partial class App : PrismApplication
 
         // 提前解析全局通信日志 ViewModel，让它在切进日志页之前就开始监听全局 EventAggregator 总线！
         _ = Container.Resolve<CommunicationLogViewModel>();
+        _ = Container.Resolve<CommunicationLogService>();
 
         // 启动后默认进入“综合设备监控首页”
         var regionManager = Container.Resolve<IRegionManager>();
@@ -77,6 +79,7 @@ public partial class App : PrismApplication
         DisposeSingletonIfRegistered<ModbusTcpService>();
         DisposeSingletonIfRegistered<SiemensS7Service>();
         DisposeSingletonIfRegistered<MqttService>();
+        DisposeSingletonIfRegistered<CommunicationLogService>();
 
         base.OnExit(e);
     }

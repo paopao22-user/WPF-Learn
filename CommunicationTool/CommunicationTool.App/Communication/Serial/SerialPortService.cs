@@ -1,3 +1,5 @@
+using CommunicationTool.App.Protocols.Framing;
+using CommunicationTool.App.Protocols.Converters;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Ports;
@@ -7,46 +9,19 @@ using System.Text.RegularExpressions;
 namespace CommunicationTool.App.Services;
 
 /// <summary>
-/// 串口打开参数配置对象（集中封装连接参数，避免 Open 方法出现七八个散乱参数）。
-/// </summary>
-public sealed class SerialPortOptions
-{
-    public string PortName { get; init; } = "COM1";
-    public int BaudRate { get; init; } = 9600;
-    public int DataBits { get; init; } = 8;
-    public Parity Parity { get; init; } = Parity.None;
-    public StopBits StopBits { get; init; } = StopBits.One;
-
-    /// <summary>
-    /// 分帧定界符，默认回车换行 "\r\n"（对应字节 0x0D 0x0A）。
-    /// 支持在界面上以转义文本输入 "\\r\\n"，服务内部会自动还原为真实控制字符。
-    /// </summary>
-    public string Delimiter { get; init; } = "\r\n";
-
-    public int ReadTimeoutMs { get; init; } = 1500;
-    public int WriteTimeoutMs { get; init; } = 1500;
-}
-
-/// <summary>
 /// 阶段 01 核心通信服务：封装 System.IO.Ports.SerialPort 的全生命周期管理。
 ///
 /// 核心职责：
 ///   1. 串口枚举（去重 + 按 COM 编号自然排序）
 ///   2. 串口打开 / 安全关闭 / 资源释放
-///   3. ASCII 与 HEX 双向编解码与并发安全发送（SemaphoreSlim）
+///   3. 并发安全发送（SemaphoreSlim），字节转换交由 ByteTextConverter
 ///   4. DataReceived 后台接收 + 缓冲区定界符分帧（解决串口粘包/半包）
 ///   5. 请求-应答与超时等待（TaskCompletionSource + CancellationTokenSource）
 /// </summary>
 public sealed class SerialPortService : IDisposable
 {
-    private const int MaxBufferBytes = 64 * 1024; // 64KB 安全上限，防止异常垃圾数据撑爆内存
-
     private SerialPort? _serialPort;
-    private byte[] _delimiterBytes = "\r\n"u8.ToArray();
-
-    // 接收缓冲区及短临界区锁（只锁内存拷贝与切片，绝不在锁内触发外部事件！）
-    private readonly List<byte> _receiveBuffer = new(1024);
-    private readonly object _bufferLock = new();
+    private readonly DelimiterFramer _framer = new();
 
     // 异步互斥锁：保证同一时刻只有一个写操作或“请求-应答”事务占用串口，防止报文交错串包
     private readonly SemaphoreSlim _ioLock = new(1, 1);
@@ -107,14 +82,10 @@ public sealed class SerialPortService : IDisposable
 
         // 解析定界符（如把界面输入的 "\\r\\n" 还原成真正的 CR+LF 两个字节 0x0D 0x0A）
         string unescapedDelimiter = UnescapeControlChars(options.Delimiter);
-        _delimiterBytes = string.IsNullOrEmpty(unescapedDelimiter)
+        byte[] delimiterBytes = string.IsNullOrEmpty(unescapedDelimiter)
             ? Array.Empty<byte>()
             : Encoding.ASCII.GetBytes(unescapedDelimiter);
-
-        lock (_bufferLock)
-        {
-            _receiveBuffer.Clear();
-        }
+        _framer.Reset(delimiterBytes);
 
         var port = new SerialPort
         {
@@ -141,7 +112,7 @@ public sealed class SerialPortService : IDisposable
             _serialPort = port;
 
             string summary = $"{options.PortName} ({options.BaudRate}-{options.DataBits}-{options.Parity}-{options.StopBits})";
-            EmitLog("SYS", "0 ms", $"串口打开成功：{summary}", $"定界符={FormatHex(_delimiterBytes)}");
+            EmitLog("SYS", "0 ms", $"串口打开成功：{summary}", $"定界符={FormatHex(delimiterBytes)}");
             ConnectionStateChanged?.Invoke(true, $"已打开 {summary}");
         }
         catch
@@ -189,10 +160,7 @@ public sealed class SerialPortService : IDisposable
         finally
         {
             port.Dispose();
-            lock (_bufferLock)
-            {
-                _receiveBuffer.Clear();
-            }
+            _framer.Clear();
 
             EmitLog("SYS", "0 ms", $"串口已关闭并释放资源：{portName}", portName);
             ConnectionStateChanged?.Invoke(false, "串口未打开");
@@ -333,7 +301,9 @@ public sealed class SerialPortService : IDisposable
             RawDataReceived?.Invoke(chunk);
 
             // 2. 写入环形/列表缓冲区，并按定界符尝试切分完整帧
-            List<byte[]> completedFrames = ExtractFrames(chunk);
+            List<byte[]> completedFrames = _framer.Feed(chunk, out bool bufferReset);
+            if (bufferReset)
+                EmitLog("WARN", "-", $"接收缓冲区超过 {DelimiterFramer.MaxBufferBytes} 字节，已清空旧缓存。", "-");
 
             // 3. 在锁外派发所有切分出来的完整业务帧（避免回调耗时或重入引发死锁）
             foreach (byte[] frameBytes in completedFrames)
@@ -369,85 +339,6 @@ public sealed class SerialPortService : IDisposable
         EmitLog("ERR", "-", $"串口硬件/校验错误：{e.EventType}", _serialPort?.PortName ?? "-");
     }
 
-    /// <summary>
-    /// 缓冲区定界符分帧核心算法（解决工业串口两大核心问题：半包与粘包）。
-    /// 示例：
-    ///   第 1 次收到 "WEIGH"                     ➜ 找不到 \r\n ➜ 暂存缓冲区（处理半包）
-    ///   第 2 次收到 "T:12.56kg\r\nWEIGHT:13."   ➜ 切出完整帧 "WEIGHT:12.56kg"，剩余 "WEIGHT:13." 留在缓冲（同时处理粘包+下一条半包）
-    /// </summary>
-    private List<byte[]> ExtractFrames(byte[] incomingChunk)
-    {
-        var frames = new List<byte[]>();
-
-        lock (_bufferLock)
-        {
-            // 防护：若长时间收到无定界符的噪声字节导致缓冲溢出，则清空重来
-            if (_receiveBuffer.Count + incomingChunk.Length > MaxBufferBytes)
-            {
-                _receiveBuffer.Clear();
-                EmitLog("WARN", "-", $"接收缓冲区超过 {MaxBufferBytes} 字节未匹配到定界符，已自动清空防溢出。", "-");
-            }
-
-            _receiveBuffer.AddRange(incomingChunk);
-
-            // 如果用户刻意清空了定界符，则将本次收到的直接视作一帧
-            if (_delimiterBytes.Length == 0)
-            {
-                frames.Add(_receiveBuffer.ToArray());
-                _receiveBuffer.Clear();
-                return frames;
-            }
-
-            // while 循环很关键：一次 chunk 里可能“粘”着多条完整帧，必须一口气全部切完！
-            while (true)
-            {
-                int delimiterIndex = FindSubSequence(_receiveBuffer, _delimiterBytes);
-                if (delimiterIndex < 0)
-                    break; // 剩余数据不足一帧（半包），留待下一次 DataReceived 拼齐
-
-                // 提取定界符之前的纯业务负载字节
-                byte[] frameBytes = _receiveBuffer.GetRange(0, delimiterIndex).ToArray();
-                // 从缓冲区移除“业务负载 + 定界符”
-                _receiveBuffer.RemoveRange(0, delimiterIndex + _delimiterBytes.Length);
-
-                if (frameBytes.Length > 0)
-                {
-                    frames.Add(frameBytes);
-                }
-            }
-        }
-
-        return frames;
-    }
-
-    /// <summary>
-    /// 在字节列表中查找指定子序列（如 0x0D 0x0A）首次出现的索引，找不到返回 -1。
-    /// </summary>
-    private static int FindSubSequence(List<byte> source, byte[] pattern)
-    {
-        if (pattern.Length == 0 || source.Count < pattern.Length)
-            return -1;
-
-        int limit = source.Count - pattern.Length;
-        for (int i = 0; i <= limit; i++)
-        {
-            bool match = true;
-            for (int j = 0; j < pattern.Length; j++)
-            {
-                if (source[i + j] != pattern[j])
-                {
-                    match = false;
-                    break;
-                }
-            }
-
-            if (match)
-                return i;
-        }
-
-        return -1;
-    }
-
     private void CancelPendingResponse(Exception ex)
     {
         lock (_pendingLock)
@@ -468,56 +359,10 @@ public sealed class SerialPortService : IDisposable
         LogGenerated?.Invoke(direction, elapsedMs, message, rawFrame);
     }
 
-    // ==================== 静态编解码工具方法（可直接复用） ====================
-
-    /// <summary>
-    /// 将用户输入的文本中的转义符（\r、\n、\t）还原为真实控制字符。
-    /// </summary>
-    public static string UnescapeControlChars(string input)
-    {
-        if (string.IsNullOrEmpty(input))
-            return string.Empty;
-
-        return input
-            .Replace("\\r", "\r", StringComparison.Ordinal)
-            .Replace("\\n", "\n", StringComparison.Ordinal)
-            .Replace("\\t", "\t", StringComparison.Ordinal);
-    }
-
-    /// <summary>
-    /// 将空格或短横线分隔的 HEX 字符串解析为字节数组（如 "01 03 00 00" -> [0x01, 0x03, 0x00, 0x00]）。
-    /// </summary>
-    public static byte[] ParseHexString(string hexText)
-    {
-        if (string.IsNullOrWhiteSpace(hexText))
-            throw new FormatException("HEX 发送内容不能为空。");
-
-        string cleaned = Regex.Replace(hexText, @"[\s\-:,]+", string.Empty);
-        if (cleaned.Length % 2 != 0)
-            throw new FormatException($"HEX 字符串长度必须为偶数（当前有效字符数：{cleaned.Length}）。");
-
-        byte[] result = new byte[cleaned.Length / 2];
-        for (int i = 0; i < result.Length; i++)
-        {
-            string byteHex = cleaned.Substring(i * 2, 2);
-            if (!byte.TryParse(byteHex, System.Globalization.NumberStyles.HexNumber, null, out result[i]))
-                throw new FormatException($"包含非法十六进制字节：\"{byteHex}\"。");
-        }
-
-        return result;
-    }
-
-    /// <summary>将字节数组格式化为大写空格分隔 HEX 字符串（如 "57 45 49 47 48 54"）。</summary>
-    public static string FormatHex(ReadOnlySpan<byte> bytes)
-    {
-        if (bytes.IsEmpty)
-            return "(空)";
-
-        return Convert.ToHexString(bytes)
-            .Chunk(2)
-            .Select(chars => new string(chars))
-            .Aggregate((a, b) => $"{a} {b}");
-    }
+    // 兼容旧调用方；新代码直接使用 ByteTextConverter。
+    public static string UnescapeControlChars(string input) => ByteTextConverter.UnescapeControlChars(input);
+    public static byte[] ParseHexString(string hexText) => ByteTextConverter.ParseHexString(hexText);
+    public static string FormatHex(ReadOnlySpan<byte> bytes) => ByteTextConverter.FormatHex(bytes);
 
     private static int ExtractComNumber(string portName)
     {

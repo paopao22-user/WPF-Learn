@@ -334,10 +334,10 @@ public class SiemensS7ViewModel : BindableBase
 
     private void OnLogGenerated(string direction, string elapsedMs, string message, string rawFrame)
     {
-        RunOnUiThread(() => AppendLog(direction, elapsedMs, message, rawFrame));
+        RunOnUiThread(() => AppendLog(direction, elapsedMs, message, rawFrame, publishGlobally: false));
     }
 
-    private void AppendLog(string direction, string elapsedMs, string message, string rawFrame)
+    private void AppendLog(string direction, string elapsedMs, string message, string rawFrame, bool publishGlobally = true)
     {
         var entry = new CommLogEntry
         {
@@ -350,7 +350,8 @@ public class SiemensS7ViewModel : BindableBase
         };
         Logs.Insert(0, entry);
         while (Logs.Count > MaxLogEntries) Logs.RemoveAt(Logs.Count - 1);
-        _eventAggregator.GetEvent<CommLogPublishedEvent>().Publish(entry);
+        if (publishGlobally)
+            _eventAggregator.GetEvent<CommLogPublishedEvent>().Publish(entry);
     }
 
     private static void RunOnUiThread(Action action)

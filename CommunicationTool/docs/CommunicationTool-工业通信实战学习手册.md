@@ -1,5 +1,8 @@
 # CommunicationTool · WPF 工业通信实战学习手册
 
+> **结构重构说明（2026-12-08）**：七种驱动按协议归入 `Communication/`，配置对象独立成文件；分帧、字节转换、CRC、电子秤解析归入 `Protocols/`；`Services/CommunicationLogService.cs` 在应用启动时集中订阅各驱动日志，页面只保存本地驱动日志，页面自产生日志仍发布至全局。已有公开类型的命名空间和方法保持兼容。下文保留原教学流程，部分历史目录树、行号和旧方法名需按新源码位置理解。综合监控仍为真机/模拟混合演示；本轮没有改变重连、轮询和设备控制策略。
+
+
 > **唯一复习总文档**：本项目从规划、工具配置、第三方 UI 专题，到 **阶段 00 ~ 阶段 08** 的全部核心精讲、ASCII 全链路流程图、逐行代码拆解、避坑指南与联调清单，全部统一沉淀在本文档中。在 **Typora** 左侧打开「大纲」即可一键折叠/跳转，无需在多个文件间来回切换。
 
 ---
@@ -321,7 +324,7 @@ protected override void OnInitialized()
 
 | 所属层次 | 文件路径 | 核心职责 |
 | :--- | :--- | :--- |
-| **底层服务层** | `CommunicationTool.App/Services/SerialPortService.cs` | 串口生命周期、互斥锁、定界符分帧、请求-应答超时闭环、HEX/ASCII 编解码（**可整文件复用模板**） |
+| **底层服务层** | `CommunicationTool.App/Communication/Serial/SerialPortService.cs` | 串口生命周期、互斥锁、定界符分帧、请求-应答超时闭环、HEX/ASCII 编解码（**可整文件复用模板**） |
 | **容器与生命周期** | `CommunicationTool.App/App.xaml.cs` | 注册 `SerialPortService` 单例，并在 `OnExit` 优雅 `Dispose()` 释放 COM 口句柄 |
 | **ViewModel 层** | `CommunicationTool.App/ViewModels/SerialPortViewModel.cs` | 订阅服务事件、`Dispatcher.BeginInvoke` 刷新 UI、正则解析电子秤重量、`ObservesProperty` 联动按钮禁用态 |
 | **View 界面层** | `CommunicationTool.App/Views/SerialPortView.xaml` | 四区真实命令绑定、超时配置、已分帧数显示与清空接收区 |
@@ -738,7 +741,7 @@ finally
 
 | 所属层次 | 文件路径 | 核心职责 |
 | :--- | :--- | :--- |
-| **底层协议与服务层** | `CommunicationTool.App/Services/TcpService.cs` | 包含两大核心类：`TcpStreamFramer`（3 种经典分帧编解码器）与 `TcpService`（Client 长连接/心跳/自动重连 + Server 多客户端 `ConcurrentDictionary` 管理） |
+| **底层协议与服务层** | `CommunicationTool.App/Communication/Tcp/TcpService.cs` | 包含两大核心类：`TcpStreamFramer`（3 种经典分帧编解码器）与 `TcpService`（Client 长连接/心跳/自动重连 + Server 多客户端 `ConcurrentDictionary` 管理） |
 | **DI 注册与释放层** | `CommunicationTool.App/App.xaml.cs` | 注册 `TcpService` 全局单例（切页不掉线），并在 `OnExit` 主动 `Dispose()` 关闭所有监听端口与 Socket 句柄 |
 | **ViewModel 层** | `CommunicationTool.App/ViewModels/TcpViewModel.cs` | 管理 Client/Server 角色、分帧策略、心跳秒数、自动重连开关、在线客户端 `ObservableCollection`、`Task.WhenAll` 10 并发压测命令与 `Dispatcher.BeginInvoke` UI 刷新 |
 | **View 界面层** | `CommunicationTool.App/Views/TcpView.xaml` | 四区调试台：支持客户端表格点击选中（定向单播）或不选（全员广播）、实时状态胶囊（已连接/监听中/自动重连中） |

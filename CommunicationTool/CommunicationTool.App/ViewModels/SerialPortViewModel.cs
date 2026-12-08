@@ -1,7 +1,8 @@
+using CommunicationTool.App.Protocols.Parsers;
+using CommunicationTool.App.Protocols.Converters;
 using System.Collections.ObjectModel;
 using System.IO.Ports;
 using System.Text;
-using System.Text.RegularExpressions;
 using System.Windows;
 using CommunicationTool.App.Common.Events;
 using CommunicationTool.App.Models;
@@ -23,9 +24,6 @@ public class SerialPortViewModel : BindableBase
     private const int MaxLogEntries = 200;
 
     // 电子秤业务帧正则：匹配如 "WEIGHT:12.56kg" 或 "WEIGHT: 12.56 kg"
-    private static readonly Regex WeightRegex = new(
-        @"WEIGHT\s*:\s*([+-]?\d+(?:\.\d+)?)\s*(kg|g)?",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private readonly SerialPortService _serialService;
     private readonly IEventAggregator _eventAggregator;
@@ -226,10 +224,10 @@ public class SerialPortViewModel : BindableBase
     {
         if (IsHexSend)
         {
-            return SerialPortService.ParseHexString(SendPayload);
+            return ByteTextConverter.ParseHexString(SendPayload);
         }
 
-        string text = SerialPortService.UnescapeControlChars(SendPayload);
+        string text = ByteTextConverter.UnescapeControlChars(SendPayload);
         if (string.IsNullOrEmpty(text))
             throw new FormatException("ASCII 发送内容不能为空。");
 
@@ -252,7 +250,7 @@ public class SerialPortViewModel : BindableBase
         // 原因：UI 线程调用 SerialPort.Close() 时会等待 DataReceived 回调线程退出；
         // 若回调线程正用同步 Invoke 等待 UI 线程，则会瞬间发生经典“串口关闭 UI 死锁”！
         string displaySegment = IsHexDisplay
-            ? $"[{DateTime.Now:HH:mm:ss.fff} HEX({chunk.Length}B)] {SerialPortService.FormatHex(chunk)}\r\n"
+            ? $"[{DateTime.Now:HH:mm:ss.fff} HEX({chunk.Length}B)] {ByteTextConverter.FormatHex(chunk)}\r\n"
             : $"[{DateTime.Now:HH:mm:ss.fff} RAW({chunk.Length}B)] {EscapeVisibleControlChars(Encoding.ASCII.GetString(chunk))}\r\n";
 
         RunOnUiThread(() =>
@@ -274,12 +272,9 @@ public class SerialPortViewModel : BindableBase
             LastFrameSummary = $"[{DateTime.Now:HH:mm:ss.fff}] 第 {ReceivedFrameCount} 帧：{frameText}";
 
             // 电子秤业务解析：提取 WEIGHT:12.56kg 中的数值与单位
-            var match = WeightRegex.Match(frameText);
-            if (match.Success)
+            if (WeightParser.TryParse(frameText, out string weight))
             {
-                string numeric = match.Groups[1].Value;
-                string unit = string.IsNullOrWhiteSpace(match.Groups[2].Value) ? "kg" : match.Groups[2].Value;
-                ParsedWeight = $"{numeric} {unit}";
+                ParsedWeight = weight;
                 AppendLog("RX", "-", $"分帧并解析电子秤重量成功 = {ParsedWeight}", frameText);
             }
             else
@@ -300,10 +295,10 @@ public class SerialPortViewModel : BindableBase
 
     private void OnLogGenerated(string direction, string elapsedMs, string message, string rawFrame)
     {
-        RunOnUiThread(() => AppendLog(direction, elapsedMs, message, rawFrame));
+        RunOnUiThread(() => AppendLog(direction, elapsedMs, message, rawFrame, publishGlobally: false));
     }
 
-    private void AppendLog(string direction, string elapsedMs, string message, string rawFrame)
+    private void AppendLog(string direction, string elapsedMs, string message, string rawFrame, bool publishGlobally = true)
     {
         var entry = new CommLogEntry
         {
@@ -322,7 +317,8 @@ public class SerialPortViewModel : BindableBase
             Logs.RemoveAt(Logs.Count - 1);
         }
 
-        _eventAggregator.GetEvent<CommLogPublishedEvent>().Publish(entry);
+        if (publishGlobally)
+            _eventAggregator.GetEvent<CommLogPublishedEvent>().Publish(entry);
     }
 
     private static void RunOnUiThread(Action action)

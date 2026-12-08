@@ -6,58 +6,6 @@ using NModbus.IO;
 namespace CommunicationTool.App.Services;
 
 /// <summary>
-/// NModbus 串口流适配器：把 .NET 的 System.IO.Ports.SerialPort 包装成 NModbus 认识的 IStreamResource。
-/// 为什么自己写这 30 行适配器？
-///   1. NModbus 3.x 核心包为了跨平台解耦，不直接强依赖 SerialPort，只认 IStreamResource 接口；
-///   2. 自己实现一次后，你还能顺便理解工业库常见的“适配器模式（Adapter Pattern）”，而且零额外依赖！
-/// </summary>
-internal sealed class SerialPortStreamResource : IStreamResource
-{
-    private readonly SerialPort _serialPort;
-
-    public SerialPortStreamResource(SerialPort serialPort)
-    {
-        _serialPort = serialPort;
-    }
-
-    public int InfiniteTimeout => SerialPort.InfiniteTimeout;
-
-    public int ReadTimeout
-    {
-        get => _serialPort.ReadTimeout;
-        set => _serialPort.ReadTimeout = value;
-    }
-
-    public int WriteTimeout
-    {
-        get => _serialPort.WriteTimeout;
-        set => _serialPort.WriteTimeout = value;
-    }
-
-    public void DiscardInBuffer() => _serialPort.DiscardInBuffer();
-    public int Read(byte[] buffer, int offset, int count) => _serialPort.Read(buffer, offset, count);
-    public void Write(byte[] buffer, int offset, int count) => _serialPort.Write(buffer, offset, count);
-
-    public void Dispose()
-    {
-        // SerialPort 生命周期由外层 ModbusRtuService 统一释放，这里不重复 Dispose
-    }
-}
-
-/// <summary>
-/// Modbus RTU 连接配置参数。
-/// </summary>
-public sealed class ModbusRtuOptions
-{
-    public string PortName { get; init; } = "COM1";
-    public int BaudRate { get; init; } = 9600;
-    public int DataBits { get; init; } = 8;
-    public Parity Parity { get; init; } = Parity.None;
-    public StopBits StopBits { get; init; } = StopBits.One;
-    public int TimeoutMs { get; init; } = 1500;
-}
-
-/// <summary>
 /// 阶段 04 核心通信服务：基于 NModbus 3.0.83 + System.IO.Ports.SerialPort 实现 Modbus RTU 主站。
 ///
 /// 覆盖全部 8 种标准十六进制功能码：
@@ -241,50 +189,11 @@ public sealed class ModbusRtuService : IDisposable
         }
     }
 
-    /// <summary>
-    /// 标准 Modbus RTU 读请求报文拼装（教学对照用）：
-    /// [1B 站号] + [1B 功能码] + [2B 大端起始地址] + [2B 大端数量] + [2B 小端 CRC-16] = 固定 8 字节！
-    /// </summary>
     public static string BuildReadRequestFrameHex(byte slaveId, byte funcCode, ushort startAddress, ushort count)
-    {
-        byte[] frame = new byte[8];
-        frame[0] = slaveId;
-        frame[1] = funcCode;
-        frame[2] = (byte)(startAddress >> 8);   // 地址高字节
-        frame[3] = (byte)(startAddress & 0xFF); // 地址低字节
-        frame[4] = (byte)(count >> 8);          // 数量高字节
-        frame[5] = (byte)(count & 0xFF);        // 数量低字节
+        => ModbusRtuFrameCodec.BuildReadRequestFrameHex(slaveId, funcCode, startAddress, count);
 
-        ushort crc = ComputeModbusCrc16(frame.AsSpan(0, 6));
-        // ★ Modbus RTU 经典细节：数据区是大端序，但末尾 2 字节 CRC-16 是【低字节在前，高字节在后（小端）】！
-        frame[6] = (byte)(crc & 0xFF);
-        frame[7] = (byte)(crc >> 8);
-
-        return SerialPortService.FormatHex(frame);
-    }
-
-    /// <summary>经典 Modbus CRC-16 校验算法（初始值 0xFFFF，多项式 0xA001）。</summary>
     public static ushort ComputeModbusCrc16(ReadOnlySpan<byte> data)
-    {
-        ushort crc = 0xFFFF;
-        foreach (byte b in data)
-        {
-            crc ^= b;
-            for (int bit = 0; bit < 8; bit++)
-            {
-                if ((crc & 0x0001) != 0)
-                {
-                    crc >>= 1;
-                    crc ^= 0xA001;
-                }
-                else
-                {
-                    crc >>= 1;
-                }
-            }
-        }
-        return crc;
-    }
+        => ModbusRtuFrameCodec.ComputeModbusCrc16(data);
 
     private void EnsureConnected()
     {

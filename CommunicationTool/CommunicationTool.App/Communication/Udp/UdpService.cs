@@ -6,23 +6,11 @@ using System.Text;
 namespace CommunicationTool.App.Services;
 
 /// <summary>
-/// UDP 绑定与发送配置对象。
-/// </summary>
-public sealed class UdpOptions
-{
-    /// <summary>本机绑定的 UDP 监听端口（默认 9500），对端回包会发到这个端口。</summary>
-    public int LocalPort { get; init; } = 9500;
-
-    /// <summary>是否开启子网广播权限（发往 255.255.255.255 时必须为 true，否则操作系统会直接拒绝发送）。</summary>
-    public bool EnableBroadcast { get; init; } = true;
-}
-
-/// <summary>
 /// 阶段 03 核心通信服务：封装 System.Net.Sockets.UdpClient。
 ///
 /// UDP 与 TCP 的四大核心差异（看懂这些，UDP 立刻通透）：
 ///   1. 无连接（Connectionless）：不需要 Connect 三次握手，只需 Bind 本地端口即可收发；
-///   2. 有天然消息边界（Datagram）：发一次 50 字节的数据报，对端一次 ReceiveAsync 必定完整收到这 50 字节，不存在 TCP 的粘包/半包！
+///   2. 有天然消息边界（Datagram）：发一次 50 字节的数据报，若数据报成功送达且未被截断，对端按数据报接收，不存在 TCP 的粘包/半包！
 ///   3. 支持局域网广播（255.255.255.255）：非常适合工业现场“一键扫描发现局域网内所有新上线设备 IP”；
 ///   4. 不可靠传输：UDP 不保证送达、不保证顺序，也不内置重传，因此应用层必须自己做“超时重发 / 应答收集窗口”。
 /// </summary>

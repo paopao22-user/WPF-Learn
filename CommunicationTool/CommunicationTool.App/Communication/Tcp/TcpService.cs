@@ -1,3 +1,4 @@
+using CommunicationTool.App.Protocols.Converters;
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Diagnostics;
@@ -9,249 +10,6 @@ using System.Text;
 namespace CommunicationTool.App.Services;
 
 /// <summary>
-/// TCP 粘包/半包三种经典工业分帧策略。
-/// 记住核心概念：TCP 是一根“无边界的裸水管”，它只运送连续字节流，
-/// 所以应用层必须约定一种“切分消息边界的规矩”，下面就是工业现场最常用的 3 种规矩。
-/// </summary>
-public enum TcpFramingMode
-{
-    /// <summary>1. 定界符分帧（默认以 \r\n 结尾），常见于网络扫码枪、ASCII 文本仪器。</summary>
-    Delimiter,
-
-    /// <summary>2. 定长分帧（默认严格每 16 字节一帧），常见于固定结构体传感器或老式 PLC 自定义包。</summary>
-    FixedLength,
-
-    /// <summary>3. 长度头分帧（前 2 字节大端无符号长度 + 后面负载 Body），相当于简化版 Modbus MBAP，工业二进制协议最常用。</summary>
-    LengthPrefixed
-}
-
-/// <summary>
-/// TCP 启动配置参数对象（把连接所需的 8 个参数打包成一个对象，避免 StartAsync 出现一长串散乱参数）。
-/// </summary>
-public sealed class TcpOptions
-{
-    /// <summary>true = 本软件当 TCP Server 监听端口；false = 本软件当 TCP Client 去连外部设备。</summary>
-    public bool IsServer { get; init; }
-
-    /// <summary>Client 模式下是目标服务器 IP；Server 模式下是本地监听网卡 IP（0.0.0.0 表示所有网卡）。</summary>
-    public string IpAddress { get; init; } = "127.0.0.1";
-
-    /// <summary>TCP 端口号（默认 9000）。</summary>
-    public int Port { get; init; } = 9000;
-
-    /// <summary>双方约定的粘包/半包分帧策略（Client 和 Server 两端必须选一致！）。</summary>
-    public TcpFramingMode FramingMode { get; init; } = TcpFramingMode.Delimiter;
-
-    /// <summary>定长分帧模式下每帧固定字节数（默认 16 字节）。</summary>
-    public int FixedLengthBytes { get; init; } = 16;
-
-    /// <summary>Client 模式下后台自动发心跳 "PING" 的间隔秒数（<= 0 表示关闭自动心跳）。</summary>
-    public int HeartbeatSeconds { get; init; } = 5;
-
-    /// <summary>Client 模式下检测到断线后，是否每 2 秒自动重连直到恢复在线。</summary>
-    public bool AutoReconnect { get; init; } = true;
-
-    /// <summary>单次 TCP 握手连接超时时间（毫秒，默认 3000ms，防止连不存在的 IP 时系统傻等 21 秒）。</summary>
-    public int ConnectTimeoutMs { get; init; } = 3000;
-}
-
-/// <summary>
-/// 服务端在线客户端的“不可变快照”（record）。
-/// 为什么不直接把内部 ClientSession 对象抛给 WPF 界面？
-/// 因为后台线程随时会修改或删除 ClientSession，抛一个只读快照给 UI 线程，彻底杜绝多线程并发修改集合报错！
-/// </summary>
-public sealed record TcpClientSnapshot(
-    string ClientId,
-    string RemoteEndpoint,
-    string ConnectedTime,
-    string LastFrame,
-    bool IsOnline);
-
-// ============================================================================
-// 【第一部分：分帧层】TcpStreamFramer —— 纯内存字节编解码，完全不碰网络 Socket！
-// ============================================================================
-
-/// <summary>
-/// 通用 TCP 字节流分帧器：
-///   - 发前调用静态方法 EncodeFrame(...) 给业务文本“穿外壳”（加 \r\n、补齐 16 字节、或加 2 字节大端长度头）
-///   - 收后调用实例方法 Feed(...) 把从网线读到的碎字节攒进 _buffer，按规矩循环“剥外壳”切出完整帧
-///
-/// 重要原则：每一条独立的 TCP 连接必须 new 一个自己专属的 TcpStreamFramer，绝对禁止多客户端共用同一个 _buffer！
-/// </summary>
-public sealed class TcpStreamFramer
-{
-    private const int MaxBufferBytes = 128 * 1024;               // 128KB 内存熔断上限，防异常脏数据撑爆内存(OOM)
-    private static readonly byte[] CrLf = "\r\n"u8.ToArray();    // 定界符 \r\n 对应的两个字节：[0x0D, 0x0A]
-
-    private readonly TcpFramingMode _mode;                       // 当前使用的分帧模式
-    private readonly int _fixedLength;                           // 定长模式下的每帧字节数（默认 16）
-    private readonly List<byte> _buffer = new(1024);             // 累积字节缓冲区：专门用来拼合“半包”数据
-
-    public TcpStreamFramer(TcpFramingMode mode, int fixedLength = 16)
-    {
-        _mode = mode;
-        _fixedLength = Math.Max(1, fixedLength);
-    }
-
-    /// <summary>
-    /// 【发前封包】按当前分帧策略，把业务文本编码成可直接写入 NetworkStream 的字节数组。
-    /// </summary>
-    public static byte[] EncodeFrame(string text, TcpFramingMode mode, int fixedLength = 16)
-    {
-        // ① 先把用户在界面输入的转义字符 "\\r\\n" 还原成真正的回车换行控制符
-        string clean = SerialPortService.UnescapeControlChars(text);
-
-        // ② 模式 1（定界符分帧）：确保尾部一定以 \r\n 结尾，直接转 UTF-8 字节发出
-        if (mode == TcpFramingMode.Delimiter)
-        {
-            if (!clean.EndsWith("\r\n", StringComparison.Ordinal))
-            {
-                clean += "\r\n";
-            }
-            return Encoding.UTF8.GetBytes(clean);
-        }
-
-        // ③ 模式 2 & 3（定长 / 长度头）：先去掉界面输入框里可能多带的尾随换行，保留纯净业务正文
-        clean = clean.TrimEnd('\r', '\n');
-        byte[] body = Encoding.UTF8.GetBytes(clean);
-
-        // ④ 模式 2（定长分帧）：分配固定 16 字节，先全填空格(0x20)，再把正文拷进去（不足右补空格，超长截断）
-        if (mode == TcpFramingMode.FixedLength)
-        {
-            byte[] frame = new byte[fixedLength];
-            Array.Fill(frame, (byte)' ');
-            int copyLen = Math.Min(body.Length, fixedLength);
-            Array.Copy(body, 0, frame, 0, copyLen);
-            return frame;
-        }
-
-        // ⑤ 模式 3（2 字节大端长度头 + Body）：
-        //    例如发送 "PING"(4字节) -> packet = [0x00, 0x04, 0x50, 0x49, 0x4E, 0x47]
-        //    原理和你项目二 Modbus TCP 的 MBAP 长度字段完全一致，只是剥掉了事务号/协议号/站号，只留最精简的 2 字节大端长度！
-        if (body.Length > ushort.MaxValue)
-            throw new ArgumentException($"长度头分帧单帧最大支持 {ushort.MaxValue} 字节。");
-
-        byte[] packet = new byte[2 + body.Length];
-        // WriteUInt16BigEndian：把长度写成“大端网络字节序”（高字节放下标 0，低字节放下标 1）
-        BinaryPrimitives.WriteUInt16BigEndian(packet.AsSpan(0, 2), (ushort)body.Length);
-        body.CopyTo(packet, 2);
-        return packet;
-    }
-
-    /// <summary>
-    /// 【收后解包】把刚从 NetworkStream.ReadAsync 读到的一段原始字节喂进缓冲区，循环切出 0~N 条完整业务帧。
-    /// 注意：参数用 ReadOnlySpan<byte>（只读内存切片），避免每次收包都重新 new byte[] 造成内存分配和 GC 压力！
-    /// </summary>
-    public List<string> Feed(ReadOnlySpan<byte> incoming)
-    {
-        var frames = new List<string>();
-
-        // 熔断保护：如果对方协议选错导致缓冲区攒了 128KB 还没切出一帧，果断清空重来，防止内存泄漏
-        if (_buffer.Count + incoming.Length > MaxBufferBytes)
-        {
-            _buffer.Clear();
-        }
-
-        // 把本次到达的新碎块逐字节追加到缓冲区末尾
-        for (int i = 0; i < incoming.Length; i++)
-        {
-            _buffer.Add(incoming[i]);
-        }
-
-        // 按选定的分帧策略循环切帧
-        switch (_mode)
-        {
-            case TcpFramingMode.Delimiter:
-                ExtractByDelimiter(frames);
-                break;
-
-            case TcpFramingMode.FixedLength:
-                ExtractByFixedLength(frames);
-                break;
-
-            case TcpFramingMode.LengthPrefixed:
-                ExtractByLengthPrefix(frames);
-                break;
-        }
-
-        return frames;
-    }
-
-    public void Clear() => _buffer.Clear();
-
-    /// <summary>策略 1 解码：循环查找 \r\n，只要找到就切出一帧（while 保证一次收到多条粘包能全切净）。</summary>
-    private void ExtractByDelimiter(List<string> frames)
-    {
-        while (true)
-        {
-            int idx = FindCrLf(_buffer);
-            if (idx < 0) break; // 找不到 \r\n 说明剩下的是“半包”，原样留在 _buffer 等下一次收包拼齐
-
-            byte[] payload = _buffer.GetRange(0, idx).ToArray();     // 切出 \r\n 之前的纯业务负载
-            _buffer.RemoveRange(0, idx + CrLf.Length);               // 从头部移走“负载 + \r\n”，后面的粘包自动顶到下标 0
-
-            if (payload.Length > 0)
-            {
-                frames.Add(Encoding.UTF8.GetString(payload));
-            }
-        }
-    }
-
-    /// <summary>策略 2 解码：只要缓冲区凑够 16 字节，就切出 1 帧并去掉右侧补齐的空格。</summary>
-    private void ExtractByFixedLength(List<string> frames)
-    {
-        while (_buffer.Count >= _fixedLength)
-        {
-            byte[] payload = _buffer.GetRange(0, _fixedLength).ToArray();
-            _buffer.RemoveRange(0, _fixedLength);
-            frames.Add(Encoding.UTF8.GetString(payload).TrimEnd(' '));
-        }
-    }
-
-    /// <summary>
-    /// 策略 3 解码（2 字节大端长度头 + Body）：
-    /// 两阶段半包判定：先确认凑够 2 字节头 -> 读出 bodyLen -> 再确认凑够 2 + bodyLen 整帧！
-    /// </summary>
-    private void ExtractByLengthPrefix(List<string> frames)
-    {
-        while (true)
-        {
-            // ① 阶段一半包判定：连 2 字节长度头都没凑齐（比如只来了 1 字节），立刻 break 等下一包
-            if (_buffer.Count < 2)
-                break;
-
-            // ② 拼出大端无符号 16 位长度：高字节左移 8 位 或 低字节（例如 [0x00, 0x04] -> 4）
-            ushort bodyLen = (ushort)((_buffer[0] << 8) | _buffer[1]);
-            int totalFrameLen = 2 + bodyLen; // 整帧应有总字节数 = 2B 长度头 + bodyLen 字节正文
-
-            // ③ 阶段二半包判定：长度头凑齐了，但正文 Body 还没收齐，原样保留（含前 2 字节头）等下一包！
-            if (_buffer.Count < totalFrameLen)
-                break;
-
-            // ④ 凑齐整帧！跳过前 2 字节长度头，精确切出 bodyLen 字节正文，并从缓冲区移走整帧
-            byte[] body = _buffer.GetRange(2, bodyLen).ToArray();
-            _buffer.RemoveRange(0, totalFrameLen);
-            frames.Add(Encoding.UTF8.GetString(body));
-        }
-    }
-
-    /// <summary>在字节列表中查找 0x0D 0x0A (\r\n) 首次出现的位置，找不到返回 -1。</summary>
-    private static int FindCrLf(List<byte> src)
-    {
-        for (int i = 0; i <= src.Count - 2; i++)
-        {
-            if (src[i] == CrLf[0] && src[i + 1] == CrLf[1])
-                return i;
-        }
-        return -1;
-    }
-}
-
-// ============================================================================
-// 【第二部分：传输层】TcpService —— 同时涵盖 TCP Client（长连接自愈）与 TCP Server（多客户端管理）
-// ============================================================================
-
-/// <summary>
 /// 阶段 02 核心 TCP 通信服务（全局单例注册在 Prism 容器中，切换页面不掉线）：
 ///   - 对外只暴露 3 个总方法：StartAsync / StopAsync / SendTextAsync
 ///   - 内部按 IsServer 分成两条线：
@@ -260,33 +18,6 @@ public sealed class TcpStreamFramer
 /// </summary>
 public sealed class TcpService : IDisposable
 {
-    /// <summary>
-    /// TCP Server 模式下，为【每一台连入的客户端】建立的独立档案袋（会话对象）。
-    /// 核心设计原则：每台客户端必须独享自己的 Framer（防半包互相污染）和 WriteLock（防一台慢设备拖垮全局广播）！
-    /// </summary>
-    private sealed class ClientSession : IDisposable
-    {
-        public required string ClientId { get; init; }        // 服务端分配的唯一编号，如 "Client-01"（required 表示构造时必填）
-        public required string RemoteEndpoint { get; init; }  // 对端客户端的 IP:临时端口
-        public required string ConnectedTime { get; init; }   // 上线时间戳，用于 WPF 表格展示
-        public required TcpClient TcpClient { get; init; }    // 该客户端对应的底层 TCP 连接对象
-        public required NetworkStream Stream { get; init; }   // 该客户端对应的读写字节流
-        public required TcpStreamFramer Framer { get; init; } // ★ 该客户端专属的分帧缓冲区（绝不和别的客户端共享！）
-        public SemaphoreSlim WriteLock { get; } = new(1, 1);  // ★ 该客户端专属的异步写锁（防止多任务同时写这条流导致字节交叉）
-        public string LastFrame { get; set; } = "(刚接入)";   // 最近收到的完整业务帧（用于刷新表格最后一列）
-
-        /// <summary>把当前状态拷贝成只读快照，安全地抛给 WPF UI 线程展示。</summary>
-        public TcpClientSnapshot ToSnapshot(bool online = true) =>
-            new(ClientId, RemoteEndpoint, ConnectedTime, LastFrame, online);
-
-        /// <summary>客户端下线或服务停止时，释放它的流、Socket 和信号量（先关流/Socket，最后释放信号量！）。</summary>
-        public void Dispose()
-        {
-            try { Stream.Dispose(); } catch { }
-            try { TcpClient.Close(); } catch { }
-            WriteLock.Dispose();
-        }
-    }
 
     // ---- 公共运行状态 ----
     private TcpOptions? _currentOptions;                      // 当前生效的连接/监听配置
@@ -591,7 +322,7 @@ public sealed class TcpService : IDisposable
                 List<string> frames = framer.Feed(readBuf.AsSpan(0, bytesRead));
                 foreach (string frame in frames)
                 {
-                    EmitLog("RX", "-", $"Client 分帧收到：{frame}", SerialPortService.FormatHex(readBuf.AsSpan(0, Math.Min(bytesRead, 24))));
+                    EmitLog("RX", "-", $"Client 分帧收到：{frame}", ByteTextConverter.FormatHex(readBuf.AsSpan(0, Math.Min(bytesRead, 24))));
                     FrameReceived?.Invoke($"{options.IpAddress}:{options.Port}", frame);
                 }
             }
@@ -660,7 +391,7 @@ public sealed class TcpService : IDisposable
             await stream.FlushAsync(ct).ConfigureAwait(false);
             sw.Stop();
 
-            EmitLog("TX", $"{sw.ElapsedMilliseconds} ms", $"Client 发送 ({packet.Length}B)：{label}", SerialPortService.FormatHex(packet));
+            EmitLog("TX", $"{sw.ElapsedMilliseconds} ms", $"Client 发送 ({packet.Length}B)：{label}", ByteTextConverter.FormatHex(packet));
         }
         finally
         {
@@ -853,7 +584,7 @@ public sealed class TcpService : IDisposable
             await session.Stream.FlushAsync(ct).ConfigureAwait(false);
             sw.Stop();
 
-            EmitLog("TX", $"{sw.ElapsedMilliseconds} ms", $"发往 [{session.ClientId}] ({packet.Length}B)：{label}", SerialPortService.FormatHex(packet));
+            EmitLog("TX", $"{sw.ElapsedMilliseconds} ms", $"发往 [{session.ClientId}] ({packet.Length}B)：{label}", ByteTextConverter.FormatHex(packet));
         }
         finally
         {
