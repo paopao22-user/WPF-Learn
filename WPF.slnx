@@ -97,6 +97,7 @@
     <Project Path="day14-LeadshineSdk02/day14-LeadshineSdk02.csproj" Id="6a947784-b281-4440-8bd1-a4d0f0d15491" />
   </Folder>
   <Folder Name="/练习wpf/">
+    <Project Path="CollectionControlsLab/CollectionControlsLab.csproj" />
     <Project Path="LayoutLab/LayoutLab.csproj" />
     <Project Path="ViewControlsLab/ViewControlsLab.csproj" />
     <Project Path="简易工业设备监控管理系统/简易工业设备监控管理系统.csproj" Id="80424a0e-dc17-42b4-b2a9-b775ea5a437f" />
